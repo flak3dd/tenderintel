@@ -1,0 +1,99 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: tenderintel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tenderintel
+      POSTGRES_PASSWORD: tenderintel
+      POSTGRES_DB: tenderintel
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./packages/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./packages/db/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenderintel"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: tenderintel-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./packages/api
+      dockerfile: Dockerfile
+    container_name: tenderintel-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://tenderintel:tenderintel@postgres:5432/tenderintel
+      REDIS_URL: redis://redis:6379
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      PORT: 3001
+      HOST: 0.0.0.0
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3001/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  dashboard:
+    build:
+      context: ./packages/dashboard
+      dockerfile: Dockerfile
+    container_name: tenderintel-dashboard
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:3001
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-changeme}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+  crawler:
+    build:
+      context: ./packages/crawler
+      dockerfile: Dockerfile
+    container_name: tenderintel-crawler
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://tenderintel:tenderintel@postgres:5432/tenderintel
+      REDIS_URL: redis://redis:6379
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      FINGERPRINT_FILE: /data/fingerprints.json
+    volumes:
+      - crawler_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  crawler_data:
