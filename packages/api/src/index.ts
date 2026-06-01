@@ -11,6 +11,7 @@ import { agentRoutes } from './routes/agent.js';
 
 const fastify = Fastify({
   logger: { level: process.env.LOG_LEVEL || 'info' },
+  bodyLimit: 1_048_576, // 1 MB request body limit
 });
 
 await fastify.register(cors, {
@@ -32,6 +33,20 @@ fastify.get('/health', async () => ({ status: 'ok', service: 'tenderintel-api', 
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
 const HOST = process.env.HOST || '0.0.0.0';
+
+// Graceful shutdown
+const shutdown = async (signal: string) => {
+  fastify.log.info(`Received ${signal} — shutting down gracefully`);
+  try {
+    await fastify.close();
+    process.exit(0);
+  } catch (err) {
+    fastify.log.error(err);
+    process.exit(1);
+  }
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 try {
   await fastify.listen({ port: PORT, host: HOST });

@@ -3,6 +3,7 @@ import { MOCK_REPORTS, MOCK_TENDERS, MOCK_METRICS, MOCK_CAPABILITY_PROFILE } fro
 import { generateReport } from '../services/ai.js';
 import { Report } from '../types.js';
 
+const MAX_REPORTS = 100;
 const reports = [...MOCK_REPORTS];
 
 export async function reportRoutes(fastify: FastifyInstance) {
@@ -50,6 +51,10 @@ export async function reportRoutes(fastify: FastifyInstance) {
         created_at: new Date().toISOString(),
       };
 
+      // Cap the in-memory store to prevent unbounded growth
+      if (reports.length >= MAX_REPORTS) {
+        reports.splice(0, reports.length - MAX_REPORTS + 1);
+      }
       reports.push(newReport);
       return reply.status(201).send(newReport);
     } catch (err) {
@@ -63,6 +68,9 @@ export async function reportRoutes(fastify: FastifyInstance) {
         content: `# ${title}\n\nReport generation failed. Please check your ANTHROPIC_API_KEY environment variable.\n`,
         created_at: new Date().toISOString(),
       };
+      if (reports.length >= MAX_REPORTS) {
+        reports.splice(0, reports.length - MAX_REPORTS + 1);
+      }
       reports.push(stubReport);
       return reply.status(201).send(stubReport);
     }

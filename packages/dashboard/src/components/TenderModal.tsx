@@ -105,7 +105,7 @@ export function TenderModal({ tender, onClose }: TenderModalProps) {
               <h3 className="text-sm font-semibold text-slate-300 mb-3">AI Score Breakdown</h3>
               <div className="space-y-2.5">
                 {SCORE_DIMENSIONS.map(({ key, label }) => {
-                  const value = tender.score![key];
+                  const value = tender.score![key] ?? 0;
                   return (
                     <div key={key} className="flex items-center gap-3">
                       <div className="w-36 text-xs text-slate-400">{label}</div>
@@ -129,7 +129,7 @@ export function TenderModal({ tender, onClose }: TenderModalProps) {
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <div className="bg-slate-800/50 rounded-lg p-3 text-center">
                   <div className="text-xs text-slate-500 mb-1">Win Probability</div>
-                  <div className="text-xl font-bold text-slate-100">{tender.score.win_probability.toFixed(0)}%</div>
+                  <div className="text-xl font-bold text-slate-100">{(tender.score.win_probability ?? 0).toFixed(0)}%</div>
                 </div>
                 <div className="bg-slate-800/50 rounded-lg p-3 text-center">
                   <div className="text-xs text-slate-500 mb-1">Recommendation</div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { Bot, X, Send, Minimize2, Maximize2, Loader2, Sparkles } from 'lucide-react';
 
 interface Message {
@@ -61,6 +61,14 @@ export function AgentChat() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Cancel any in-flight request when the component unmounts
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (open && !minimised) {
@@ -69,18 +77,25 @@ export function AgentChat() {
     }
   }, [messages, open, minimised]);
 
-  async function send(text?: string) {
+  const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+  const send = useCallback(async (text?: string) => {
     const msg = (text ?? input).trim();
     if (!msg || loading) return;
     setInput('');
     setMessages(prev => [...prev, { role: 'user', text: msg, ts: new Date() }]);
     setLoading(true);
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const res = await fetch('http://localhost:3001/api/agent/chat', {
+      const res = await fetch(`${API_BASE}/api/agent/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: msg, session_id: sessionId }),
+        signal: controller.signal,
       });
       const data = await res.json();
       if (data.session_id) setSessionId(data.session_id);
@@ -89,7 +104,8 @@ export function AgentChat() {
         text: data.response || data.error || 'No response received.',
         ts: new Date(),
       }]);
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setMessages(prev => [...prev, {
         role: 'assistant',
         text: '⚠️ Could not reach the TenderIntel API. Make sure the API is running on port 3001.',
@@ -98,7 +114,7 @@ export function AgentChat() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [input, loading, sessionId, API_BASE]);
 
   if (!open) {
     return (

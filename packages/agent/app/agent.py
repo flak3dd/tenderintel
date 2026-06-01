@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import os
 import urllib.request
 import urllib.error
 from zoneinfo import ZoneInfo
-from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 from dotenv import load_dotenv
 import google.auth
@@ -395,7 +397,8 @@ def _api_get(path: str) -> dict | list | None:
         url = f"{API_URL.rstrip('/')}{path}"
         with urllib.request.urlopen(url, timeout=5) as resp:
             return json.loads(resp.read().decode())
-    except (urllib.error.URLError, json.JSONDecodeError):
+    except (urllib.error.URLError, json.JSONDecodeError) as exc:
+        logger.warning("TenderIntel API call to %s failed: %s", path, exc)
         return None
 
 

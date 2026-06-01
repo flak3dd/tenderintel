@@ -119,7 +119,13 @@ Return JSON:
   });
 
   const text = response.content[0].type === 'text' ? response.content[0].text : '';
-  return JSON.parse(text) as ScoreResult;
+  try {
+    // Claude may occasionally wrap the JSON in a markdown code block — strip it
+    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+    return JSON.parse(cleaned) as ScoreResult;
+  } catch (parseErr) {
+    throw new Error(`Failed to parse AI score response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
+  }
 }
 
 export async function generateReport(
@@ -195,5 +201,10 @@ Return JSON:
   });
 
   const text = response.content[0].type === 'text' ? response.content[0].text : '';
-  return JSON.parse(text) as MarginAnalysis;
+  try {
+    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+    return JSON.parse(cleaned) as MarginAnalysis;
+  } catch (parseErr) {
+    throw new Error(`Failed to parse AI margin response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
+  }
 }
