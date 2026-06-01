@@ -1,4 +1,5 @@
 """AusTender REST API crawler for Australian Government federal tenders."""
+from __future__ import annotations
 
 import logging
 from typing import Any

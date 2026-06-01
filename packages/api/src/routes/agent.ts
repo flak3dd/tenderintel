@@ -1,12 +1,10 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
-// Resolve AGENT_DIR relative to the monorepo root (two levels up from packages/api)
-const AGENT_DIR = path.resolve(
-  process.env.AGENT_DIR ||
-  path.join(path.dirname(new URL(import.meta.url).pathname), '../../../..', 'packages/agent')
-);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const AGENT_DIR = process.env.AGENT_DIR || path.resolve(__dirname, '../../../packages/agent');
 
 // In-memory session store: sessionId → { history }
 const sessions: Record<string, { history: { role: string; text: string }[] }> = {};
