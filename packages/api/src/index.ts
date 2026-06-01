@@ -14,6 +14,7 @@ import { supplierRoutes } from './routes/suppliers.js';
 import { profileRoutes } from './routes/profile.js';
 import { agentRoutes } from './routes/agent.js';
 import { ingestRoutes } from './routes/ingest.js';
+import { analysisRoutes } from './routes/analysis.js';
 
 const fastify = Fastify({
   logger: { level: process.env.LOG_LEVEL || 'info' },
@@ -35,6 +36,7 @@ fastify.register(supplierRoutes, { prefix: API_PREFIX });
 fastify.register(profileRoutes, { prefix: API_PREFIX });
 fastify.register(agentRoutes, { prefix: API_PREFIX });
 fastify.register(ingestRoutes, { prefix: API_PREFIX });
+fastify.register(analysisRoutes, { prefix: API_PREFIX });
 
 fastify.get('/health', async () => ({ status: 'ok', service: 'tenderintel-api', ts: new Date().toISOString() }));
 

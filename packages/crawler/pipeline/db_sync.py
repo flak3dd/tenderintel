@@ -16,6 +16,18 @@ DATABASE_URL = os.environ.get('DATABASE_URL', 'postgresql://tenderintel:tenderin
 def get_conn():
     return psycopg2.connect(DATABASE_URL)
 
+def ensure_schema(conn):
+    """Ensure the details and requirements columns exist on the tenders table."""
+    cur = conn.cursor()
+    cur.execute("""
+        ALTER TABLE tenders ADD COLUMN IF NOT EXISTS details JSONB DEFAULT '{}';
+    """)
+    cur.execute("""
+        ALTER TABLE tenders ADD COLUMN IF NOT EXISTS requirements JSONB DEFAULT NULL;
+    """)
+    conn.commit()
+    cur.close()
+
 def upsert_tenders(tenders: list[dict]) -> tuple[int, int]:
     """
     Upsert tenders into the database.
@@ -27,6 +39,7 @@ def upsert_tenders(tenders: list[dict]) -> tuple[int, int]:
     inserted = updated = 0
     try:
         conn = get_conn()
+        ensure_schema(conn)
         cur = conn.cursor()
 
         for t in tenders:
@@ -34,13 +47,16 @@ def upsert_tenders(tenders: list[dict]) -> tuple[int, int]:
             cur.execute('SELECT id FROM tenders WHERE portal_id = %s', (t['portal_id'],))
             existing = cur.fetchone()
 
+            details_json = json.dumps(t.get('details', {})) if t.get('details') is not None else json.dumps({})
+
             if existing:
                 # Update
                 cur.execute('''
                     UPDATE tenders SET
                         title = %s, description = %s, agency = %s, state = %s,
                         value_min = %s, value_max = %s, publish_date = %s, close_date = %s,
-                        status = %s, categories = %s, documents = %s, raw_url = %s
+                        status = %s, categories = %s, documents = %s, raw_url = %s,
+                        details = %s
                     WHERE portal_id = %s
                 ''', (
                     t['title'], t['description'], t['agency'], t['state'],
@@ -49,7 +65,7 @@ def upsert_tenders(tenders: list[dict]) -> tuple[int, int]:
                     t['status'],
                     t['categories'] if isinstance(t['categories'], str) else json.dumps(t['categories']),
                     t['documents'] if isinstance(t['documents'], str) else json.dumps(t['documents']),
-                    t['raw_url'], t['portal_id']
+                    t['raw_url'], details_json, t['portal_id']
                 ))
                 updated += 1
             else:
@@ -57,8 +73,8 @@ def upsert_tenders(tenders: list[dict]) -> tuple[int, int]:
                 tender_id = str(uuid.uuid4())
                 cur.execute('''
                     INSERT INTO tenders (id, portal_id, title, description, agency, state,
-                        value_min, value_max, publish_date, close_date, status, categories, documents, raw_url)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        value_min, value_max, publish_date, close_date, status, categories, documents, raw_url, details)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ''', (
                     tender_id, t['portal_id'], t['title'], t['description'],
                     t['agency'], t['state'],
@@ -67,7 +83,7 @@ def upsert_tenders(tenders: list[dict]) -> tuple[int, int]:
                     t['status'],
                     t['categories'] if isinstance(t['categories'], str) else json.dumps(t['categories']),
                     t['documents'] if isinstance(t['documents'], str) else json.dumps(t['documents']),
-                    t['raw_url']
+                    t['raw_url'], details_json
                 ))
                 inserted += 1
 

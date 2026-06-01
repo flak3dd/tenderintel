@@ -3,8 +3,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import type { Supplier } from '@/data/mockData';
-import { Search, Shield, DollarSign, Tag } from 'lucide-react';
+import type { Supplier as MockSupplier } from '@/data/mockData';
+
+type Supplier = MockSupplier & { capabilities?: string };
+import { Search, Shield, DollarSign, Tag, Info } from 'lucide-react';
 
 interface SuppliersResponse {
   suppliers: Supplier[];
@@ -128,6 +130,16 @@ export default function SuppliersPage() {
                 </div>
               </div>
 
+              {/* Capabilities */}
+              {supplier.capabilities && (
+                <div className="mb-1">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
+                    <Info className="w-3 h-3" /> Capabilities
+                  </div>
+                  <p className="text-xs text-slate-400 leading-relaxed line-clamp-3">{supplier.capabilities}</p>
+                </div>
+              )}
+
               {/* Pricing */}
               <div className="bg-slate-800/50 rounded-lg p-3">
                 <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-2">
@@ -142,7 +154,7 @@ export default function SuppliersPage() {
                     <div key={label}>
                       <div className="text-xs text-slate-500">{label}</div>
                       <div className="text-sm font-bold text-slate-200">
-                        ${value ? (value / 1000).toFixed(1) : '—'}K
+                        ${value ? (Number(value) / 1000).toFixed(1) : '—'}K
                       </div>
                     </div>
                   ))}

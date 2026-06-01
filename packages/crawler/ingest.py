@@ -7,6 +7,8 @@ Usage:
     python ingest.py --clear      # Clear all data first, then ingest
     python ingest.py --stats      # Show DB stats
     python ingest.py --dry-run    # Crawl but don't write to DB
+    python ingest.py --detail     # Also fetch full detail page for each tender
+    python ingest.py --detail --max-pages 3  # 3 list pages with details
 """
 import argparse, logging, sys, os
 sys.path.insert(0, os.path.dirname(__file__))
@@ -26,6 +28,7 @@ def run():
     parser.add_argument('--clear', action='store_true', help='Clear all data before ingesting')
     parser.add_argument('--stats', action='store_true', help='Show DB stats and exit')
     parser.add_argument('--dry-run', action='store_true', help='Crawl only, no DB write')
+    parser.add_argument('--detail', action='store_true', help='Fetch full detail page for each tender')
     parser.add_argument('--max-pages', type=int, default=10, help='Max pages to crawl per portal')
     args = parser.parse_args()
 
@@ -59,10 +62,15 @@ def run():
 
     # 1. AusTender (Federal)
     logger.info('=== Crawling AusTender (Federal) ===')
+    if args.detail:
+        logger.info('Detail mode enabled — will visit each tender detail page')
     try:
         from crawlers.austender_playwright import crawl_austender
-        tenders = crawl_austender(max_pages=args.max_pages)
+        tenders = crawl_austender(max_pages=args.max_pages, fetch_details=args.detail)
         logger.info(f'AusTender: {len(tenders)} tenders')
+        if args.detail:
+            with_details = sum(1 for t in tenders if t.get('details'))
+            logger.info(f'  Tenders with full details: {with_details}')
         all_tenders.extend(tenders)
     except Exception as e:
         logger.error(f'AusTender crawler failed: {e}')
@@ -73,6 +81,9 @@ def run():
         logger.info('Dry run — not writing to DB')
         for t in all_tenders[:5]:
             logger.info(f"  [{t['status']}] {t['title'][:80]} — {t['agency']}")
+            if t.get('details'):
+                d = t['details']
+                logger.info(f"    ATM Type: {d.get('atm_type')} | Location: {d.get('location')} | Contact: {d.get('contact_email')}")
         return
 
     if not all_tenders:

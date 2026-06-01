@@ -14,6 +14,8 @@ export interface Tender {
   documents: { name: string; url: string }[];
   raw_url: string | null;
   created_at: string;
+  details?: Record<string, unknown>;
+  requirements?: Record<string, unknown>;
 }
 
 export interface TenderScore {
@@ -50,6 +52,7 @@ export interface Supplier {
   category_codes: string[];
   certifications: string[];
   pricing_data: Record<string, unknown>;
+  capabilities?: string;
   last_updated: string;
 }
 

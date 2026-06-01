@@ -164,6 +164,168 @@ Produce a professional Markdown report suitable for a senior government contract
   return response.content[0].type === 'text' ? response.content[0].text : '';
 }
 
+const REQUIREMENTS_SYSTEM_PROMPT = `You are TenderIntel's requirements extraction engine for Australian Government tenders. Extract structured procurement requirements from tender descriptions and return them as JSON.
+
+You understand Australian government procurement including:
+- UNSPSC category codes, service classifications
+- Security clearance levels (Baseline, NV1, NV2, PV)
+- Common certifications (IRAP, Essential 8, ISO 27001, ISO 9001, DISP, CMMI)
+- Contract types and evaluation frameworks used in Australian government
+
+Return ONLY valid JSON. No markdown, no explanation outside the JSON.`;
+
+const MATCH_SYSTEM_PROMPT = `You are TenderIntel's supplier matching engine for Australian Government tenders. Given a tender's requirements and a list of suppliers, score each supplier's suitability.
+
+Scoring criteria:
+- Category alignment: Do supplier's UNSPSC codes overlap with tender categories?
+- Certification match: Does supplier hold required/beneficial certifications?
+- Capability match: Does supplier's description match the work required?
+- Security clearance: Can supplier fulfil security requirements?
+- Geographic presence: Does supplier operate in the required location?
+
+Return ONLY valid JSON as an array. No markdown outside the JSON.`;
+
+export interface TenderRequirements {
+  service_categories: string[];
+  mandatory_certifications: string[];
+  security_clearances: string[];
+  delivery_location: string[];
+  estimated_duration_months: number | null;
+  contract_type: string;
+  key_skills: string[];
+  incumbent_indicators: string[];
+  evaluation_criteria: Record<string, number>;
+  summary: string;
+}
+
+export interface SupplierMatch {
+  supplier_id: string;
+  supplier_name: string;
+  match_score: number;
+  capability_gaps: string[];
+  capability_strengths: string[];
+  estimated_margin_pct: number;
+  bid_viability: 'strong' | 'viable' | 'marginal' | 'unsuitable';
+  recommendation: string;
+}
+
+export async function extractRequirements(
+  tender: Tender & { details?: Record<string, unknown> }
+): Promise<TenderRequirements> {
+  const details = tender.details || {};
+  const userContent = `Extract structured requirements from this Australian Government tender:
+
+TITLE: ${tender.title}
+AGENCY: ${tender.agency} (${tender.state})
+CATEGORIES (UNSPSC): ${tender.categories.join(', ')}
+DESCRIPTION: ${tender.description}
+CONDITIONS FOR PARTICIPATION: ${details.conditions_for_participation || ''}
+TIMEFRAME FOR DELIVERY: ${details.timeframe_for_delivery || ''}
+ATM TYPE: ${details.atm_type || ''}
+LOCATION: ${details.location || tender.state}
+
+Return JSON matching this schema exactly:
+{
+  "service_categories": ["<category1>", "<category2>"],
+  "mandatory_certifications": ["<cert1>"],
+  "security_clearances": ["<level>"],
+  "delivery_location": ["<state/city>"],
+  "estimated_duration_months": <number or null>,
+  "contract_type": "<lump sum|schedule of rates|time & materials|panel|other>",
+  "key_skills": ["<skill1>", "<skill2>"],
+  "incumbent_indicators": ["<phrase suggesting incumbent>"],
+  "evaluation_criteria": {"price": <weight>, "technical": <weight>},
+  "summary": "<2-sentence plain English summary of what is required>"
+}`;
+
+  const response = await betaClient.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 1024,
+    system: [
+      {
+        type: 'text',
+        text: REQUIREMENTS_SYSTEM_PROMPT,
+        cache_control: { type: 'ephemeral' },
+      },
+    ],
+    messages: [{ role: 'user', content: userContent }],
+  });
+
+  const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  try {
+    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+    return JSON.parse(cleaned) as TenderRequirements;
+  } catch (parseErr) {
+    throw new Error(`Failed to parse requirements response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
+  }
+}
+
+export async function matchSuppliersToTender(
+  tender: Tender & { details?: Record<string, unknown> },
+  requirements: TenderRequirements,
+  suppliers: Supplier[]
+): Promise<SupplierMatch[]> {
+  if (!suppliers.length) return [];
+
+  const supplierList = suppliers.map(s => ({
+    id: s.id,
+    name: s.name,
+    abn: s.abn,
+    category_codes: s.category_codes,
+    certifications: s.certifications,
+    pricing_data: s.pricing_data,
+    capabilities: (s as Supplier & { capabilities?: string }).capabilities || '',
+  }));
+
+  const userContent = `Match these suppliers against the tender requirements and return a ranked list.
+
+TENDER: ${tender.title}
+AGENCY: ${tender.agency}
+
+EXTRACTED REQUIREMENTS:
+${JSON.stringify(requirements, null, 2)}
+
+SUPPLIERS TO EVALUATE:
+${JSON.stringify(supplierList, null, 2)}
+
+For each supplier return a match assessment. Return a JSON array:
+[
+  {
+    "supplier_id": "<id from the supplier list>",
+    "supplier_name": "<name>",
+    "match_score": <0-100>,
+    "capability_gaps": ["<what they lack>"],
+    "capability_strengths": ["<what they have that fits>"],
+    "estimated_margin_pct": <realistic margin 10-40>,
+    "bid_viability": "strong"|"viable"|"marginal"|"unsuitable",
+    "recommendation": "<1-sentence recommendation>"
+  }
+]
+
+Sort by match_score descending. Include ALL ${suppliers.length} suppliers.`;
+
+  const response = await betaClient.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 4096,
+    system: [
+      {
+        type: 'text',
+        text: MATCH_SYSTEM_PROMPT,
+        cache_control: { type: 'ephemeral' },
+      },
+    ],
+    messages: [{ role: 'user', content: userContent }],
+  });
+
+  const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  try {
+    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+    return JSON.parse(cleaned) as SupplierMatch[];
+  } catch (parseErr) {
+    throw new Error(`Failed to parse supplier match response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
+  }
+}
+
 export async function analyzeMargin(tender: Tender, suppliers: Supplier[]): Promise<MarginAnalysis> {
   const userContent = `Analyse margin potential for this Australian Government tender:
 
