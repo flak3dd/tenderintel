@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const AGENT_DIR = process.env.AGENT_DIR || path.resolve(__dirname, '../../../packages/agent');
+const AGENT_DIR = process.env.AGENT_DIR || path.resolve(__dirname, '../../../../packages/agent');
 
 // In-memory session store: sessionId → { history }
 const sessions: Record<string, { history: { role: string; text: string }[] }> = {};
