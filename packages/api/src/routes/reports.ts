@@ -6,7 +6,7 @@ import { Report, Tender, DashboardMetrics, CapabilityProfile } from '../types.js
 export async function reportRoutes(fastify: FastifyInstance) {
   fastify.get('/reports', async (_request: FastifyRequest) => {
     const reports = await db.query<Report>(
-      `SELECT * FROM reports WHERE user_id = 'u-001' ORDER BY created_at DESC`
+      `SELECT * FROM reports WHERE user_id = '00000000-0000-0000-0000-000000000001' ORDER BY created_at DESC`
     );
     return reports;
   });
@@ -14,7 +14,7 @@ export async function reportRoutes(fastify: FastifyInstance) {
   fastify.get('/reports/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const report = await db.queryOne<Report>(
-      `SELECT * FROM reports WHERE id = $1 AND user_id = 'u-001'`,
+      `SELECT * FROM reports WHERE id = $1 AND user_id = '00000000-0000-0000-0000-000000000001'`,
       [id]
     );
     if (!report) return reply.status(404).send({ error: 'Report not found' });
@@ -50,8 +50,8 @@ export async function reportRoutes(fastify: FastifyInstance) {
         COUNT(*) FILTER (WHERE t.publish_date >= NOW() - INTERVAL '7 days') as new_this_week,
         COUNT(*) FILTER (WHERE ts.fit_score >= 70) as high_score_count
       FROM tenders t
-      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = 'u-001'
-      LEFT JOIN bids b ON b.tender_id = t.id AND b.user_id = 'u-001'
+      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = '00000000-0000-0000-0000-000000000001'
+      LEFT JOIN bids b ON b.tender_id = t.id AND b.user_id = '00000000-0000-0000-0000-000000000001'
     `);
     const metricsRow = metricsRows[0] ?? {};
     const metrics: DashboardMetrics = {
@@ -64,9 +64,9 @@ export async function reportRoutes(fastify: FastifyInstance) {
     };
 
     const profile = await db.queryOne<CapabilityProfile>(
-      `SELECT * FROM capability_profiles WHERE user_id = 'u-001' LIMIT 1`
+      `SELECT * FROM capability_profiles WHERE user_id = '00000000-0000-0000-0000-000000000001' LIMIT 1`
     ) ?? {
-      id: 'cp-001', user_id: 'u-001', name: 'My Organisation',
+      id: '00000000-0000-0000-0000-000000000002', user_id: '00000000-0000-0000-0000-000000000001', name: 'My Organisation',
       unspsc_categories: [], certifications: [], geo_regions: [],
       min_contract_value: null, max_contract_value: null, description: null,
     };
@@ -85,29 +85,29 @@ export async function reportRoutes(fastify: FastifyInstance) {
 
       await db.query(
         `INSERT INTO reports (id, user_id, report_type, title, content, created_at)
-         VALUES ($1, 'u-001', $2, $3, $4, $5)`,
+         VALUES ($1, '00000000-0000-0000-0000-000000000001', $2, $3, $4, $5)`,
         [reportId, body.report_type, title, content, now]
       );
 
-      return reply.status(201).send({ id: reportId, user_id: 'u-001', report_type: body.report_type, title, content, created_at: now });
+      return reply.status(201).send({ id: reportId, user_id: '00000000-0000-0000-0000-000000000001', report_type: body.report_type, title, content, created_at: now });
     } catch (err) {
       fastify.log.error(err);
       const stubContent = `# ${title}\n\nReport generation failed. Please check your ANTHROPIC_API_KEY environment variable.\n`;
 
       await db.query(
         `INSERT INTO reports (id, user_id, report_type, title, content, created_at)
-         VALUES ($1, 'u-001', $2, $3, $4, $5)`,
+         VALUES ($1, '00000000-0000-0000-0000-000000000001', $2, $3, $4, $5)`,
         [reportId, body.report_type, title, stubContent, now]
       );
 
-      return reply.status(201).send({ id: reportId, user_id: 'u-001', report_type: body.report_type, title, content: stubContent, created_at: now });
+      return reply.status(201).send({ id: reportId, user_id: '00000000-0000-0000-0000-000000000001', report_type: body.report_type, title, content: stubContent, created_at: now });
     }
   });
 
   fastify.delete('/reports/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const existing = await db.queryOne<Report>(
-      `SELECT id FROM reports WHERE id = $1 AND user_id = 'u-001'`,
+      `SELECT id FROM reports WHERE id = $1 AND user_id = '00000000-0000-0000-0000-000000000001'`,
       [id]
     );
     if (!existing) return reply.status(404).send({ error: 'Report not found' });

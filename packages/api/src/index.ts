@@ -1,4 +1,9 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
+import { resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
+// Load .env from monorepo root (../../.env relative to packages/api/)
+const __dir = dirname(fileURLToPath(import.meta.url));
+config({ path: resolve(__dir, '../../../.env') });
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { tenderRoutes } from './routes/tenders.js';

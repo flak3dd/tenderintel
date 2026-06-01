@@ -13,8 +13,8 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         COUNT(*) FILTER (WHERE t.publish_date >= NOW() - INTERVAL '7 days') as new_this_week,
         COUNT(*) FILTER (WHERE ts.fit_score >= 70) as high_score_count
       FROM tenders t
-      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = 'u-001'
-      LEFT JOIN bids b ON b.tender_id = t.id AND b.user_id = 'u-001'
+      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = '00000000-0000-0000-0000-000000000001'
+      LEFT JOIN bids b ON b.tender_id = t.id AND b.user_id = '00000000-0000-0000-0000-000000000001'
     `);
 
     const row = rows[0] ?? {};
@@ -36,7 +36,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
              ts.win_probability, ts.bid_recommendation, ts.reasoning,
              ts.created_at as score_created_at
       FROM tenders t
-      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = 'u-001'
+      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = '00000000-0000-0000-0000-000000000001'
       WHERE t.status = 'open'
       ORDER BY COALESCE(ts.fit_score, 0) DESC
       LIMIT 10
@@ -47,7 +47,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         ? {
             id: row.score_id as string,
             tender_id: row.id as string,
-            user_id: 'u-001',
+            user_id: '00000000-0000-0000-0000-000000000001',
             fit_score: row.fit_score as number,
             category_score: row.category_score as number,
             value_score: row.value_score as number,
@@ -92,7 +92,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
              ts.created_at as time
       FROM tender_scores ts
       JOIN tenders t ON t.id = ts.tender_id
-      WHERE ts.user_id = 'u-001'
+      WHERE ts.user_id = '00000000-0000-0000-0000-000000000001'
       ORDER BY ts.created_at DESC
       LIMIT 5
     `);

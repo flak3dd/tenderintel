@@ -48,7 +48,7 @@ export async function tenderRoutes(fastify: FastifyInstance) {
              ts.win_probability, ts.bid_recommendation, ts.reasoning,
              ts.created_at as score_created_at
       FROM tenders t
-      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = 'u-001'
+      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = '00000000-0000-0000-0000-000000000001'
       ${where}
       ORDER BY t.created_at DESC
     `;
@@ -60,7 +60,7 @@ export async function tenderRoutes(fastify: FastifyInstance) {
         ? {
             id: row.score_id as string,
             tender_id: row.id as string,
-            user_id: 'u-001',
+            user_id: '00000000-0000-0000-0000-000000000001',
             fit_score: row.fit_score as number,
             category_score: row.category_score as number,
             value_score: row.value_score as number,
@@ -108,7 +108,7 @@ export async function tenderRoutes(fastify: FastifyInstance) {
               ts.win_probability, ts.bid_recommendation, ts.reasoning,
               ts.created_at as score_created_at
        FROM tenders t
-       LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = 'u-001'
+       LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = '00000000-0000-0000-0000-000000000001'
        WHERE t.id = $1 OR t.portal_id = $1
        LIMIT 1`,
       [id]
@@ -123,7 +123,7 @@ export async function tenderRoutes(fastify: FastifyInstance) {
       ? {
           id: row.score_id as string,
           tender_id: row.id as string,
-          user_id: 'u-001',
+          user_id: '00000000-0000-0000-0000-000000000001',
           fit_score: row.fit_score as number,
           category_score: row.category_score as number,
           value_score: row.value_score as number,
@@ -157,12 +157,12 @@ export async function tenderRoutes(fastify: FastifyInstance) {
     }
 
     const profile = await db.queryOne<{ id: string; user_id: string; name: string; unspsc_categories: string[]; certifications: string[]; geo_regions: string[]; min_contract_value: number | null; max_contract_value: number | null; description: string | null }>(
-      `SELECT * FROM capability_profiles WHERE user_id = 'u-001' LIMIT 1`
+      `SELECT * FROM capability_profiles WHERE user_id = '00000000-0000-0000-0000-000000000001' LIMIT 1`
     );
 
     const capProfile = profile ?? {
-      id: 'cp-001',
-      user_id: 'u-001',
+      id: '00000000-0000-0000-0000-000000000002',
+      user_id: '00000000-0000-0000-0000-000000000001',
       name: 'My Organisation',
       unspsc_categories: [],
       certifications: [],
@@ -176,7 +176,7 @@ export async function tenderRoutes(fastify: FastifyInstance) {
       const result = await scoreTender(tender, capProfile);
       const scoreData = {
         tender_id: tender.id,
-        user_id: 'u-001',
+        user_id: '00000000-0000-0000-0000-000000000001',
         ...result,
         created_at: new Date().toISOString(),
       };

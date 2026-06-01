@@ -16,8 +16,8 @@ export const MOCK_METRICS: DashboardMetrics = {
   high_score_count: 0,
 };
 export const MOCK_CAPABILITY_PROFILE: CapabilityProfile = {
-  id: 'cp-001',
-  user_id: 'u-001',
+  id: '00000000-0000-0000-0000-000000000002',
+  user_id: '00000000-0000-0000-0000-000000000001',
   name: 'My Organisation',
   unspsc_categories: [],
   certifications: [],

@@ -11,7 +11,7 @@ export async function bidRoutes(fastify: FastifyInstance) {
       FROM bids b
       LEFT JOIN tenders t ON t.id = b.tender_id
       LEFT JOIN tender_scores ts ON ts.tender_id = b.tender_id AND ts.user_id = b.user_id
-      WHERE b.user_id = 'u-001'
+      WHERE b.user_id = '00000000-0000-0000-0000-000000000001'
       ORDER BY b.updated_at DESC
     `);
     return rows;
@@ -24,7 +24,7 @@ export async function bidRoutes(fastify: FastifyInstance) {
     }
 
     const existing = await db.queryOne<Bid>(
-      `SELECT id FROM bids WHERE tender_id = $1 AND user_id = 'u-001'`,
+      `SELECT id FROM bids WHERE tender_id = $1 AND user_id = '00000000-0000-0000-0000-000000000001'`,
       [body.tender_id]
     );
     if (existing) {
@@ -37,7 +37,7 @@ export async function bidRoutes(fastify: FastifyInstance) {
 
     await db.query(
       `INSERT INTO bids (id, user_id, tender_id, stage, notes, created_at, updated_at)
-       VALUES ($1, 'u-001', $2, $3, $4, $5, $5)`,
+       VALUES ($1, '00000000-0000-0000-0000-000000000001', $2, $3, $4, $5, $5)`,
       [id, body.tender_id, stage, body.notes ?? null, now]
     );
 
@@ -50,7 +50,7 @@ export async function bidRoutes(fastify: FastifyInstance) {
       [id]
     );
 
-    return reply.status(201).send(newBid ?? { id, user_id: 'u-001', tender_id: body.tender_id, stage, notes: body.notes ?? null, created_at: now, updated_at: now });
+    return reply.status(201).send(newBid ?? { id, user_id: '00000000-0000-0000-0000-000000000001', tender_id: body.tender_id, stage, notes: body.notes ?? null, created_at: now, updated_at: now });
   });
 
   fastify.patch('/bids/:id', async (request: FastifyRequest, reply: FastifyReply) => {
