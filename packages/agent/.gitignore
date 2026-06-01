@@ -1,0 +1,7 @@
+.venv/
+.adk/
+__pycache__/
+*.pyc
+*.pyo
+.env
+tests/load_test/.results/

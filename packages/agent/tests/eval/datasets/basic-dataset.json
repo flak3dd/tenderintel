@@ -1,0 +1,88 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "greeting",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Hello, what can you help me with?"}]
+      }
+    },
+    {
+      "eval_case_id": "dashboard_metrics",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Show me a summary of the current tender dashboard metrics."}]
+      }
+    },
+    {
+      "eval_case_id": "search_cybersecurity",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Search for cybersecurity tenders with a high fit score."}]
+      }
+    },
+    {
+      "eval_case_id": "tender_detail",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Give me full details on tender T006 including the AI score breakdown."}]
+      }
+    },
+    {
+      "eval_case_id": "margin_analysis",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Run a margin analysis on the NSW Managed Detection and Response tender."}]
+      }
+    },
+    {
+      "eval_case_id": "bid_decision_report",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Generate a bid/no-bid decision memo for tender T001."}]
+      }
+    },
+    {
+      "eval_case_id": "upcoming_deadlines",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "What government tenders are closing in the next 14 days?"}]
+      }
+    },
+    {
+      "eval_case_id": "pipeline_summary",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Show me the current bid pipeline and where each opportunity stands."}]
+      }
+    },
+    {
+      "eval_case_id": "weekly_digest",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Generate the weekly opportunity digest for the bid team."}]
+      }
+    },
+    {
+      "eval_case_id": "competitor_intel",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Who are the likely competitors for the ADF Logistics Analytics tender T005?"}]
+      }
+    },
+    {
+      "eval_case_id": "federal_tenders",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Show me all Federal government tenders currently open."}]
+      }
+    },
+    {
+      "eval_case_id": "no_bid_explanation",
+      "prompt": {
+        "role": "user",
+        "parts": [{"text": "Why is the Queensland Health EMR tender T004 a no-bid recommendation?"}]
+      }
+    }
+  ]
+}

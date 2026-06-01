@@ -1,0 +1,23 @@
+# Node
+node_modules/
+.next/
+dist/
+build/
+*.tsbuildinfo
+
+# Python / Agent
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.adk/
+
+# Env
+.env
+!.env.example
+
+# OS
+.DS_Store
+
+# Logs
+*.log
