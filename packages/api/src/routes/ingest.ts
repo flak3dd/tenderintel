@@ -12,8 +12,7 @@ const SPAWN_OPTS = {
 } as const;
 
 export async function ingestRoutes(fastify: FastifyInstance) {
-  fastify.log.info(`IngestRoutes init: PYTHON3=${PYTHON3}, CRAWLER_DIR=${CRAWLER_DIR}`);
-  fastify.post('/ingest/run', async (_request, reply) => {
+fastify.post('/ingest/run', async (_request, reply) => {
     // Fire and forget — returns immediately
     const proc = spawn(PYTHON3, ['ingest.py', '--max-pages', '5'], {
       ...SPAWN_OPTS,
