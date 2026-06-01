@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Tender, TenderScore, CapabilityProfile, Supplier } from '../types.js';
 
 const anthropic = new Anthropic({
@@ -7,6 +8,49 @@ const anthropic = new Anthropic({
 
 // Use beta prompt caching client for system prompt caching
 const betaClient = anthropic.beta.promptCaching.messages;
+
+// Gemini fallback — lazy so env vars are read at call time, not module load time
+let _gemini: GoogleGenerativeAI | null | undefined; // undefined = not yet initialised
+function getGemini(): GoogleGenerativeAI | null {
+  if (_gemini === undefined) {
+    const key = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || '';
+    _gemini = key ? new GoogleGenerativeAI(key) : null;
+  }
+  return _gemini;
+}
+
+/** Call Gemini when Anthropic is unavailable */
+async function geminiGenerate(systemPrompt: string, userPrompt: string): Promise<string> {
+  const g = getGemini();
+  if (!g) throw new Error('No AI provider configured. Set ANTHROPIC_API_KEY or GOOGLE_API_KEY.');
+  const model = g.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite' });
+  const result = await model.generateContent(`${systemPrompt}\n\n${userPrompt}`);
+  return result.response.text();
+}
+
+function useGemini(): boolean {
+  const key = process.env.ANTHROPIC_API_KEY || '';
+  return !key || key === 'your_key_here';
+}
+
+/** Unified AI call — uses Anthropic if key is set, else Gemini */
+async function aiGenerate(systemPrompt: string, userContent: string, maxTokens = 1024): Promise<string> {
+  if (useGemini()) {
+    return geminiGenerate(systemPrompt, userContent);
+  }
+  const response = await betaClient.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: maxTokens,
+    system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: userContent }],
+  });
+  return response.content[0].type === 'text' ? response.content[0].text : '';
+}
+
+function parseJson<T>(text: string): T {
+  const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+  return JSON.parse(cleaned) as T;
+}
 
 const SCORE_SYSTEM_PROMPT = `You are TenderIntel's AI scoring engine for Australian Government tenders. Your job is to analyse government tenders against a supplier's capability profile and produce structured fit scores.
 
@@ -238,23 +282,9 @@ Return JSON matching this schema exactly:
   "summary": "<2-sentence plain English summary of what is required>"
 }`;
 
-  const response = await betaClient.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 1024,
-    system: [
-      {
-        type: 'text',
-        text: REQUIREMENTS_SYSTEM_PROMPT,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [{ role: 'user', content: userContent }],
-  });
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  const text = await aiGenerate(REQUIREMENTS_SYSTEM_PROMPT, userContent, 1024);
   try {
-    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
-    return JSON.parse(cleaned) as TenderRequirements;
+    return parseJson<TenderRequirements>(text);
   } catch (parseErr) {
     throw new Error(`Failed to parse requirements response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
   }
@@ -304,23 +334,9 @@ For each supplier return a match assessment. Return a JSON array:
 
 Sort by match_score descending. Include ALL ${suppliers.length} suppliers.`;
 
-  const response = await betaClient.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 4096,
-    system: [
-      {
-        type: 'text',
-        text: MATCH_SYSTEM_PROMPT,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [{ role: 'user', content: userContent }],
-  });
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  const text = await aiGenerate(MATCH_SYSTEM_PROMPT, userContent, 4096);
   try {
-    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
-    return JSON.parse(cleaned) as SupplierMatch[];
+    return parseJson<SupplierMatch[]>(text);
   } catch (parseErr) {
     throw new Error(`Failed to parse supplier match response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
   }
@@ -349,23 +365,9 @@ Return JSON:
   "recommendation": "<1-2 sentence pricing recommendation>"
 }`;
 
-  const response = await betaClient.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 1024,
-    system: [
-      {
-        type: 'text',
-        text: MARGIN_SYSTEM_PROMPT,
-        cache_control: { type: 'ephemeral' },
-      },
-    ],
-    messages: [{ role: 'user', content: userContent }],
-  });
-
-  const text = response.content[0].type === 'text' ? response.content[0].text : '';
+  const text = await aiGenerate(MARGIN_SYSTEM_PROMPT, userContent, 1024);
   try {
-    const cleaned = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
-    return JSON.parse(cleaned) as MarginAnalysis;
+    return parseJson<MarginAnalysis>(text);
   } catch (parseErr) {
     throw new Error(`Failed to parse AI margin response: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Raw: ${text.slice(0, 200)}`);
   }

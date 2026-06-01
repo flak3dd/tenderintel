@@ -1,8 +1,3 @@
 {
-  "/page": "app/page.js",
-  "/settings/page": "app/settings/page.js",
-  "/reports/page": "app/reports/page.js",
-  "/pipeline/page": "app/pipeline/page.js",
-  "/tenders/page": "app/tenders/page.js",
-  "/suppliers/page": "app/suppliers/page.js"
+  "/page": "app/page.js"
 }

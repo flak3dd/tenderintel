@@ -1,9 +1,14 @@
 import { config } from 'dotenv';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
-// Load .env from monorepo root (../../.env relative to packages/api/)
+// Load .env from monorepo root.
+// tsx sets import.meta.url to the source file path (packages/api/src/index.ts)
+// so go up 3 levels; fall back to 2 levels if DB URL not found.
 const __dir = dirname(fileURLToPath(import.meta.url));
-config({ path: resolve(__dir, '../../../.env') });
+const loaded = config({ path: resolve(__dir, '../../../.env') });
+if (loaded.error || !process.env.DATABASE_URL) {
+  config({ path: resolve(__dir, '../../.env') });
+}
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { tenderRoutes } from './routes/tenders.js';
