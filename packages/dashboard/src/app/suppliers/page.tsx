@@ -1,24 +1,48 @@
 'use client';
 
-import { useState } from 'react';
-import { SUPPLIERS } from '@/data/mockData';
+import { useState, useEffect, useCallback } from 'react';
+import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import type { Supplier } from '@/data/mockData';
 import { Search, Shield, DollarSign, Tag } from 'lucide-react';
+
+interface SuppliersResponse {
+  suppliers: Supplier[];
+  total: number;
+}
 
 export default function SuppliersPage() {
   const [search, setSearch] = useState('');
   const [certFilter, setCertFilter] = useState('');
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [allCerts, setAllCerts] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const allCerts = [...new Set(SUPPLIERS.flatMap(s => s.certifications))].sort();
+  const fetchSuppliers = useCallback(() => {
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (search) params.set('capability', search);
+    if (certFilter) params.set('certification', certFilter);
 
-  const filtered = SUPPLIERS.filter(s => {
-    if (search) {
-      const q = search.toLowerCase();
-      if (!s.name.toLowerCase().includes(q) && !s.abn.includes(q)) return false;
-    }
-    if (certFilter && !s.certifications.includes(certFilter)) return false;
-    return true;
-  });
+    apiFetch<SuppliersResponse>(`/api/suppliers/search?${params}`)
+      .then(data => {
+        setSuppliers(data.suppliers);
+        setError(null);
+        // Update the cert list from the full (unfiltered) data
+        if (!search && !certFilter) {
+          const certs = [...new Set(data.suppliers.flatMap((s: Supplier) => s.certifications))].sort();
+          setAllCerts(certs);
+        }
+      })
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [search, certFilter]);
+
+  useEffect(() => {
+    const timer = setTimeout(fetchSuppliers, search ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [fetchSuppliers, search]);
 
   return (
     <div className="p-6 space-y-5">
@@ -49,69 +73,90 @@ export default function SuppliersPage() {
         </select>
       </div>
 
-      <div className="text-xs text-slate-500">{filtered.length} suppliers found</div>
-
-      {/* Supplier cards */}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filtered.map(supplier => (
-          <div key={supplier.id} className="bg-slate-900 border border-slate-800 rounded-xl p-5 hover:border-slate-700 transition-colors">
-            <div className="mb-3">
-              <h3 className="text-sm font-bold text-slate-100">{supplier.name}</h3>
-              <div className="text-xs text-slate-500 font-mono mt-0.5">ABN: {supplier.abn}</div>
-            </div>
-
-            {/* Certifications */}
-            <div className="mb-3">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
-                <Shield className="w-3 h-3" /> Certifications
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {supplier.certifications.map(cert => (
-                  <span key={cert} className="text-xs bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded">
-                    {cert}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Categories */}
-            <div className="mb-4">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
-                <Tag className="w-3 h-3" /> UNSPSC Categories
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {supplier.category_codes.map(code => (
-                  <span key={code} className="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">{code}</span>
-                ))}
-              </div>
-            </div>
-
-            {/* Pricing */}
-            <div className="bg-slate-800/50 rounded-lg p-3">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-2">
-                <DollarSign className="w-3 h-3" /> Day Rates (AUD)
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                {[
-                  { label: 'Junior', value: supplier.pricing_data.day_rate_junior },
-                  { label: 'Senior', value: supplier.pricing_data.day_rate_senior },
-                  { label: 'Principal', value: supplier.pricing_data.day_rate_principal },
-                ].map(({ label, value }) => (
-                  <div key={label}>
-                    <div className="text-xs text-slate-500">{label}</div>
-                    <div className="text-sm font-bold text-slate-200">
-                      ${value ? (value / 1000).toFixed(1) : '—'}K
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ))}
+      <div className="text-xs text-slate-500">
+        {loading ? 'Loading...' : `${suppliers.length} suppliers found`}
       </div>
 
-      {filtered.length === 0 && (
-        <div className="text-center py-12 text-slate-500">No suppliers match your search</div>
+      {error && (
+        <div className="bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-400">
+          Failed to load suppliers: {error}
+        </div>
+      )}
+
+      {/* Loading skeleton */}
+      {loading && (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 animate-pulse">
+          {[...Array(3)].map((_, i) => (
+            <div key={i} className="bg-slate-900 border border-slate-800 rounded-xl h-48" />
+          ))}
+        </div>
+      )}
+
+      {/* Supplier cards */}
+      {!loading && (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {suppliers.map(supplier => (
+            <div key={supplier.id} className="bg-slate-900 border border-slate-800 rounded-xl p-5 hover:border-slate-700 transition-colors">
+              <div className="mb-3">
+                <h3 className="text-sm font-bold text-slate-100">{supplier.name}</h3>
+                <div className="text-xs text-slate-500 font-mono mt-0.5">ABN: {supplier.abn}</div>
+              </div>
+
+              {/* Certifications */}
+              <div className="mb-3">
+                <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
+                  <Shield className="w-3 h-3" /> Certifications
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {supplier.certifications.map(cert => (
+                    <span key={cert} className="text-xs bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded">
+                      {cert}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Categories */}
+              <div className="mb-4">
+                <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
+                  <Tag className="w-3 h-3" /> UNSPSC Categories
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {supplier.category_codes.map(code => (
+                    <span key={code} className="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">{code}</span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pricing */}
+              <div className="bg-slate-800/50 rounded-lg p-3">
+                <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-2">
+                  <DollarSign className="w-3 h-3" /> Day Rates (AUD)
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {[
+                    { label: 'Junior', value: supplier.pricing_data.day_rate_junior },
+                    { label: 'Senior', value: supplier.pricing_data.day_rate_senior },
+                    { label: 'Principal', value: supplier.pricing_data.day_rate_principal },
+                  ].map(({ label, value }) => (
+                    <div key={label}>
+                      <div className="text-xs text-slate-500">{label}</div>
+                      <div className="text-sm font-bold text-slate-200">
+                        ${value ? (value / 1000).toFixed(1) : '—'}K
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && suppliers.length === 0 && (
+        <div className="text-center py-12 text-slate-500">
+          {search || certFilter ? 'No suppliers match your search' : 'No suppliers found. Add suppliers to the database to see them here.'}
+        </div>
       )}
     </div>
   );

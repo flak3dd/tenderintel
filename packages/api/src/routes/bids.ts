@@ -1,16 +1,20 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { MOCK_BIDS, MOCK_TENDERS, MOCK_SCORES } from '../mockData.js';
+import { db } from '../services/db.js';
 import { Bid } from '../types.js';
-
-const bids = [...MOCK_BIDS];
 
 export async function bidRoutes(fastify: FastifyInstance) {
   fastify.get('/bids', async (_request: FastifyRequest) => {
-    return bids.map(bid => {
-      const tender = MOCK_TENDERS.find(t => t.id === bid.tender_id);
-      const score = MOCK_SCORES.find(s => s.tender_id === bid.tender_id);
-      return { ...bid, tender: tender || null, score: score || null };
-    });
+    const rows = await db.query<Record<string, unknown>>(`
+      SELECT b.*,
+             row_to_json(t.*) as tender,
+             row_to_json(ts.*) as score
+      FROM bids b
+      LEFT JOIN tenders t ON t.id = b.tender_id
+      LEFT JOIN tender_scores ts ON ts.tender_id = b.tender_id AND ts.user_id = b.user_id
+      WHERE b.user_id = 'u-001'
+      ORDER BY b.updated_at DESC
+    `);
+    return rows;
   });
 
   fastify.post('/bids', async (request: FastifyRequest, reply: FastifyReply) => {
@@ -19,52 +23,82 @@ export async function bidRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: 'tender_id is required' });
     }
 
-    const existing = bids.find(b => b.tender_id === body.tender_id && b.user_id === 'u-001');
+    const existing = await db.queryOne<Bid>(
+      `SELECT id FROM bids WHERE tender_id = $1 AND user_id = 'u-001'`,
+      [body.tender_id]
+    );
     if (existing) {
       return reply.status(409).send({ error: 'Bid already exists for this tender' });
     }
 
-    const newBid: Bid = {
-      id: `b-${Date.now()}`,
-      user_id: 'u-001',
-      tender_id: body.tender_id,
-      stage: (body.stage as Bid['stage']) || 'spotted',
-      notes: body.notes || null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
+    const id = `b-${Date.now()}`;
+    const now = new Date().toISOString();
+    const stage = (body.stage as Bid['stage']) || 'spotted';
 
-    bids.push(newBid);
-    return reply.status(201).send(newBid);
+    await db.query(
+      `INSERT INTO bids (id, user_id, tender_id, stage, notes, created_at, updated_at)
+       VALUES ($1, 'u-001', $2, $3, $4, $5, $5)`,
+      [id, body.tender_id, stage, body.notes ?? null, now]
+    );
+
+    const newBid = await db.queryOne<Bid>(
+      `SELECT b.*, row_to_json(t.*) as tender, row_to_json(ts.*) as score
+       FROM bids b
+       LEFT JOIN tenders t ON t.id = b.tender_id
+       LEFT JOIN tender_scores ts ON ts.tender_id = b.tender_id AND ts.user_id = b.user_id
+       WHERE b.id = $1`,
+      [id]
+    );
+
+    return reply.status(201).send(newBid ?? { id, user_id: 'u-001', tender_id: body.tender_id, stage, notes: body.notes ?? null, created_at: now, updated_at: now });
   });
 
   fastify.patch('/bids/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const body = request.body as { stage?: string; notes?: string };
 
-    const bidIdx = bids.findIndex(b => b.id === id);
-    if (bidIdx === -1) {
+    const existing = await db.queryOne<Bid>(`SELECT id FROM bids WHERE id = $1`, [id]);
+    if (!existing) {
       return reply.status(404).send({ error: 'Bid not found' });
     }
 
+    const updates: string[] = ['updated_at = NOW()'];
+    const params: unknown[] = [];
+    let paramIdx = 1;
+
     if (body.stage) {
-      bids[bidIdx].stage = body.stage as Bid['stage'];
+      updates.push(`stage = $${paramIdx++}`);
+      params.push(body.stage);
     }
     if (body.notes !== undefined) {
-      bids[bidIdx].notes = body.notes;
+      updates.push(`notes = $${paramIdx++}`);
+      params.push(body.notes);
     }
-    bids[bidIdx].updated_at = new Date().toISOString();
+    params.push(id);
 
-    return bids[bidIdx];
+    await db.query(
+      `UPDATE bids SET ${updates.join(', ')} WHERE id = $${paramIdx}`,
+      params
+    );
+
+    const updated = await db.queryOne<Record<string, unknown>>(
+      `SELECT b.*, row_to_json(t.*) as tender, row_to_json(ts.*) as score
+       FROM bids b
+       LEFT JOIN tenders t ON t.id = b.tender_id
+       LEFT JOIN tender_scores ts ON ts.tender_id = b.tender_id AND ts.user_id = b.user_id
+       WHERE b.id = $1`,
+      [id]
+    );
+    return updated;
   });
 
   fastify.delete('/bids/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const bidIdx = bids.findIndex(b => b.id === id);
-    if (bidIdx === -1) {
+    const existing = await db.queryOne<Bid>(`SELECT id FROM bids WHERE id = $1`, [id]);
+    if (!existing) {
       return reply.status(404).send({ error: 'Bid not found' });
     }
-    bids.splice(bidIdx, 1);
+    await db.query(`DELETE FROM bids WHERE id = $1`, [id]);
     return reply.status(204).send();
   });
 }

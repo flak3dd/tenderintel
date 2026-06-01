@@ -1,19 +1,22 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { MOCK_REPORTS, MOCK_TENDERS, MOCK_METRICS, MOCK_CAPABILITY_PROFILE } from '../mockData.js';
+import { db } from '../services/db.js';
 import { generateReport } from '../services/ai.js';
-import { Report } from '../types.js';
-
-const MAX_REPORTS = 100;
-const reports = [...MOCK_REPORTS];
+import { Report, Tender, DashboardMetrics, CapabilityProfile } from '../types.js';
 
 export async function reportRoutes(fastify: FastifyInstance) {
   fastify.get('/reports', async (_request: FastifyRequest) => {
-    return reports.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    const reports = await db.query<Report>(
+      `SELECT * FROM reports WHERE user_id = 'u-001' ORDER BY created_at DESC`
+    );
+    return reports;
   });
 
   fastify.get('/reports/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const report = reports.find(r => r.id === id);
+    const report = await db.queryOne<Report>(
+      `SELECT * FROM reports WHERE id = $1 AND user_id = 'u-001'`,
+      [id]
+    );
     if (!report) return reply.status(404).send({ error: 'Report not found' });
     return report;
   });
@@ -33,54 +36,82 @@ export async function reportRoutes(fastify: FastifyInstance) {
 
     const title = body.title || reportTitles[body.report_type] || 'Intelligence Report';
 
+    // Gather live context from DB
+    const tenders = await db.query<Tender>(
+      `SELECT * FROM tenders WHERE status = 'open' ORDER BY created_at DESC LIMIT 5`
+    );
+
+    const metricsRows = await db.query<Record<string, unknown>>(`
+      SELECT
+        COUNT(*) FILTER (WHERE t.status = 'open') as total_active_tenders,
+        COALESCE(AVG(ts.fit_score) FILTER (WHERE t.status = 'open'), 0) as avg_fit_score,
+        COUNT(DISTINCT b.id) FILTER (WHERE b.stage NOT IN ('won','lost')) as bids_in_progress,
+        COUNT(*) FILTER (WHERE t.status = 'open' AND t.close_date BETWEEN NOW() AND NOW() + INTERVAL '7 days') as deadlines_this_week,
+        COUNT(*) FILTER (WHERE t.publish_date >= NOW() - INTERVAL '7 days') as new_this_week,
+        COUNT(*) FILTER (WHERE ts.fit_score >= 70) as high_score_count
+      FROM tenders t
+      LEFT JOIN tender_scores ts ON ts.tender_id = t.id AND ts.user_id = 'u-001'
+      LEFT JOIN bids b ON b.tender_id = t.id AND b.user_id = 'u-001'
+    `);
+    const metricsRow = metricsRows[0] ?? {};
+    const metrics: DashboardMetrics = {
+      total_active_tenders: Number(metricsRow.total_active_tenders ?? 0),
+      avg_fit_score: Math.round(Number(metricsRow.avg_fit_score ?? 0)),
+      bids_in_progress: Number(metricsRow.bids_in_progress ?? 0),
+      deadlines_this_week: Number(metricsRow.deadlines_this_week ?? 0),
+      new_this_week: Number(metricsRow.new_this_week ?? 0),
+      high_score_count: Number(metricsRow.high_score_count ?? 0),
+    };
+
+    const profile = await db.queryOne<CapabilityProfile>(
+      `SELECT * FROM capability_profiles WHERE user_id = 'u-001' LIMIT 1`
+    ) ?? {
+      id: 'cp-001', user_id: 'u-001', name: 'My Organisation',
+      unspsc_categories: [], certifications: [], geo_regions: [],
+      min_contract_value: null, max_contract_value: null, description: null,
+    };
+
+    const reportId = `r-${Date.now()}`;
+    const now = new Date().toISOString();
+
     try {
       const data = {
-        tenders: MOCK_TENDERS.filter(t => t.status === 'open').slice(0, 5),
-        metrics: MOCK_METRICS as unknown as Record<string, unknown>,
-        profile: MOCK_CAPABILITY_PROFILE,
+        tenders,
+        metrics: metrics as unknown as Record<string, unknown>,
+        profile,
       };
 
       const content = await generateReport(body.report_type, data);
 
-      const newReport: Report = {
-        id: `r-${Date.now()}`,
-        user_id: 'u-001',
-        report_type: body.report_type,
-        title,
-        content,
-        created_at: new Date().toISOString(),
-      };
+      await db.query(
+        `INSERT INTO reports (id, user_id, report_type, title, content, created_at)
+         VALUES ($1, 'u-001', $2, $3, $4, $5)`,
+        [reportId, body.report_type, title, content, now]
+      );
 
-      // Cap the in-memory store to prevent unbounded growth
-      if (reports.length >= MAX_REPORTS) {
-        reports.splice(0, reports.length - MAX_REPORTS + 1);
-      }
-      reports.push(newReport);
-      return reply.status(201).send(newReport);
+      return reply.status(201).send({ id: reportId, user_id: 'u-001', report_type: body.report_type, title, content, created_at: now });
     } catch (err) {
       fastify.log.error(err);
-      // Return stub report if AI fails
-      const stubReport: Report = {
-        id: `r-${Date.now()}`,
-        user_id: 'u-001',
-        report_type: body.report_type,
-        title,
-        content: `# ${title}\n\nReport generation failed. Please check your ANTHROPIC_API_KEY environment variable.\n`,
-        created_at: new Date().toISOString(),
-      };
-      if (reports.length >= MAX_REPORTS) {
-        reports.splice(0, reports.length - MAX_REPORTS + 1);
-      }
-      reports.push(stubReport);
-      return reply.status(201).send(stubReport);
+      const stubContent = `# ${title}\n\nReport generation failed. Please check your ANTHROPIC_API_KEY environment variable.\n`;
+
+      await db.query(
+        `INSERT INTO reports (id, user_id, report_type, title, content, created_at)
+         VALUES ($1, 'u-001', $2, $3, $4, $5)`,
+        [reportId, body.report_type, title, stubContent, now]
+      );
+
+      return reply.status(201).send({ id: reportId, user_id: 'u-001', report_type: body.report_type, title, content: stubContent, created_at: now });
     }
   });
 
   fastify.delete('/reports/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const idx = reports.findIndex(r => r.id === id);
-    if (idx === -1) return reply.status(404).send({ error: 'Report not found' });
-    reports.splice(idx, 1);
+    const existing = await db.queryOne<Report>(
+      `SELECT id FROM reports WHERE id = $1 AND user_id = 'u-001'`,
+      [id]
+    );
+    if (!existing) return reply.status(404).send({ error: 'Report not found' });
+    await db.query(`DELETE FROM reports WHERE id = $1`, [id]);
     return reply.status(204).send();
   });
 }

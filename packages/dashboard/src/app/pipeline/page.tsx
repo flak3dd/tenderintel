@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { BIDS } from '@/data/mockData';
+import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/api';
 import { TenderModal } from '@/components/TenderModal';
 import { formatValueRange, formatDate, scoreBg, stateLabel, daysUntil } from '@/lib/utils';
 import { cn } from '@/lib/utils';
@@ -20,16 +20,53 @@ const STAGES = [
 type Stage = typeof STAGES[number]['id'];
 
 export default function PipelinePage() {
-  const [bids, setBids] = useState<Bid[]>(BIDS);
+  const [bids, setBids] = useState<Bid[]>([]);
   const [selectedTender, setSelectedTender] = useState<Tender | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const moveBid = (bidId: string, newStage: Stage) => {
+  useEffect(() => {
+    apiFetch<Bid[]>('/api/bids')
+      .then(data => { setBids(data); setError(null); })
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const moveBid = async (bidId: string, newStage: Stage) => {
     setBids(prev => prev.map(b => b.id === bidId ? { ...b, stage: newStage } : b));
+    try {
+      await apiFetch(`/api/bids/${bidId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ stage: newStage }),
+      });
+    } catch {
+      // Revert on failure
+      apiFetch<Bid[]>('/api/bids').then(data => setBids(data)).catch(() => {});
+    }
   };
 
   const totalValue = bids
     .filter(b => !['won', 'lost'].includes(b.stage))
     .reduce((sum, b) => sum + (b.tender?.value_max ?? 0), 0);
+
+  if (loading) {
+    return (
+      <div className="p-6 space-y-5 animate-pulse">
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <div className="h-7 w-32 bg-slate-800 rounded" />
+            <div className="h-4 w-48 bg-slate-800 rounded" />
+          </div>
+          <div className="h-9 w-32 bg-slate-800 rounded-lg" />
+        </div>
+        <div className="flex gap-4">
+          {[...Array(4)].map((_, i) => (
+            <div key={i} className="w-72 h-64 bg-slate-900 border border-slate-800 rounded-xl flex-shrink-0" />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 space-y-5">
@@ -37,8 +74,14 @@ export default function PipelinePage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Bid Pipeline</h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            {bids.filter(b => !['won', 'lost'].includes(b.stage)).length} active bids •
-            Pipeline value: {totalValue >= 1_000_000 ? `$${(totalValue / 1_000_000).toFixed(0)}M+` : `$${(totalValue / 1000).toFixed(0)}K+`} AUD
+            {error ? (
+              <span className="text-red-400">{error}</span>
+            ) : (
+              <>
+                {bids.filter(b => !['won', 'lost'].includes(b.stage)).length} active bids •
+                Pipeline value: {totalValue >= 1_000_000 ? `$${(totalValue / 1_000_000).toFixed(0)}M+` : totalValue > 0 ? `$${(totalValue / 1000).toFixed(0)}K+` : '$0'} AUD
+              </>
+            )}
           </p>
         </div>
         <button className="flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
@@ -83,6 +126,12 @@ export default function PipelinePage() {
           })}
         </div>
       </div>
+
+      {bids.length === 0 && !error && (
+        <div className="text-center py-12 text-slate-500 text-sm">
+          No bids in your pipeline yet. Add a tender to get started.
+        </div>
+      )}
 
       {selectedTender && (
         <TenderModal tender={selectedTender} onClose={() => setSelectedTender(null)} />

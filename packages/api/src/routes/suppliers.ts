@@ -1,33 +1,42 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { MOCK_SUPPLIERS, MOCK_TENDERS } from '../mockData.js';
+import { db } from '../services/db.js';
 import { analyzeMargin } from '../services/ai.js';
+import { Supplier, Tender } from '../types.js';
 
 export async function supplierRoutes(fastify: FastifyInstance) {
   fastify.get('/suppliers/search', async (request: FastifyRequest) => {
     const query = request.query as { capability?: string; category?: string; certification?: string };
 
-    let suppliers = [...MOCK_SUPPLIERS];
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    let paramIdx = 1;
 
     if (query.capability) {
-      const q = query.capability.toLowerCase();
-      suppliers = suppliers.filter(
-        s => s.name.toLowerCase().includes(q) || s.category_codes.some(c => c.includes(q))
-      );
+      conditions.push(`(s.name ILIKE $${paramIdx} OR EXISTS (SELECT 1 FROM unnest(s.category_codes) c WHERE c ILIKE $${paramIdx}))`);
+      params.push(`%${query.capability}%`);
+      paramIdx++;
     }
     if (query.category) {
-      suppliers = suppliers.filter(s => s.category_codes.some(c => c.startsWith(query.category!)));
+      conditions.push(`EXISTS (SELECT 1 FROM unnest(s.category_codes) c WHERE c LIKE $${paramIdx++})`);
+      params.push(`${query.category}%`);
     }
     if (query.certification) {
-      const cert = query.certification.toLowerCase();
-      suppliers = suppliers.filter(s => s.certifications.some(c => c.toLowerCase().includes(cert)));
+      conditions.push(`EXISTS (SELECT 1 FROM unnest(s.certifications) cert WHERE cert ILIKE $${paramIdx++})`);
+      params.push(`%${query.certification}%`);
     }
+
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const suppliers = await db.query<Supplier>(`SELECT * FROM suppliers s ${where} ORDER BY s.name`, params);
 
     return { suppliers, total: suppliers.length };
   });
 
   fastify.get('/suppliers/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const supplier = MOCK_SUPPLIERS.find(s => s.id === id || s.abn === id);
+    const supplier = await db.queryOne<Supplier>(
+      `SELECT * FROM suppliers WHERE id = $1 OR abn = $1`,
+      [id]
+    );
     if (!supplier) return reply.status(404).send({ error: 'Supplier not found' });
     return supplier;
   });
@@ -36,12 +45,15 @@ export async function supplierRoutes(fastify: FastifyInstance) {
     const { id } = request.params as { id: string };
     const query = request.query as { tender_id?: string };
 
-    const supplier = MOCK_SUPPLIERS.find(s => s.id === id || s.abn === id);
+    const supplier = await db.queryOne<Supplier>(
+      `SELECT * FROM suppliers WHERE id = $1 OR abn = $1`,
+      [id]
+    );
     if (!supplier) return reply.status(404).send({ error: 'Supplier not found' });
 
     const tender = query.tender_id
-      ? MOCK_TENDERS.find(t => t.id === query.tender_id)
-      : MOCK_TENDERS[0];
+      ? await db.queryOne<Tender>(`SELECT * FROM tenders WHERE id = $1`, [query.tender_id])
+      : await db.queryOne<Tender>(`SELECT * FROM tenders WHERE status = 'open' ORDER BY created_at DESC LIMIT 1`);
 
     if (!tender) return reply.status(404).send({ error: 'Tender not found' });
 

@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { REPORTS } from '@/data/mockData';
+import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/api';
 import type { Report } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 import { BarChart3, Plus, X, ChevronRight, FileText, TrendingUp, Kanban, Users } from 'lucide-react';
@@ -21,7 +21,6 @@ const TYPE_BADGE_COLORS: Record<string, string> = {
 };
 
 function MarkdownRenderer({ content }: { content: string }) {
-  // Simple markdown-to-HTML renderer
   const lines = content.split('\n');
   const html = lines.map(line => {
     if (line.startsWith('# ')) return `<h1 class="text-xl font-bold text-white mb-3 mt-4">${line.slice(2)}</h1>`;
@@ -51,28 +50,46 @@ function MarkdownRenderer({ content }: { content: string }) {
 }
 
 export default function ReportsPage() {
-  const [reports, setReports] = useState<Report[]>(REPORTS);
+  const [reports, setReports] = useState<Report[]>([]);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
   const [showGenerator, setShowGenerator] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [selectedType, setSelectedType] = useState('market_analysis');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<Report[]>('/api/reports')
+      .then(data => { setReports(data); setError(null); })
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
 
   const generateReport = async () => {
     setGenerating(true);
-    // Simulate API call
-    await new Promise(r => setTimeout(r, 2000));
-    const type = REPORT_TYPES.find(t => t.id === selectedType)!;
-    const newReport: Report = {
-      id: `r-${Date.now()}`,
-      report_type: selectedType,
-      title: `${type.label} — ${new Date().toLocaleDateString('en-AU', { month: 'long', year: 'numeric' })}`,
-      content: `# ${type.label}\n\n*Generated ${new Date().toLocaleDateString('en-AU')}*\n\n## Summary\n\nThis report provides analysis based on current Australian Government tender data and your capability profile.\n\n## Key Findings\n\n- 13 active open tenders across federal and state portals\n- Average AI match score of 82/100 for your profile\n- Strong opportunities in cybersecurity and cloud services\n\n## Recommendations\n\n1. Prioritise high-score opportunities closing within 30 days\n2. Consider consortium arrangements for high-value NSW Health tender\n3. Expand Queensland presence to capitalise on QLD government pipeline`,
-      created_at: new Date().toISOString(),
-    };
-    setReports(prev => [newReport, ...prev]);
-    setSelectedReport(newReport);
-    setGenerating(false);
-    setShowGenerator(false);
+    try {
+      const newReport = await apiFetch<Report>('/api/reports/generate', {
+        method: 'POST',
+        body: JSON.stringify({ report_type: selectedType }),
+      });
+      setReports(prev => [newReport, ...prev]);
+      setSelectedReport(newReport);
+      setShowGenerator(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const deleteReport = async (id: string) => {
+    try {
+      await apiFetch(`/api/reports/${id}`, { method: 'DELETE' });
+      setReports(prev => prev.filter(r => r.id !== id));
+      if (selectedReport?.id === id) setSelectedReport(null);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -91,10 +108,23 @@ export default function ReportsPage() {
         </button>
       </div>
 
+      {error && (
+        <div className="bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-400">
+          {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         {/* Reports list */}
         <div className="xl:col-span-1 space-y-2">
-          {reports.map(report => (
+          {loading && (
+            <div className="animate-pulse space-y-2">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="bg-slate-900 border border-slate-800 rounded-xl h-20" />
+              ))}
+            </div>
+          )}
+          {!loading && reports.map(report => (
             <div
               key={report.id}
               onClick={() => setSelectedReport(report)}
@@ -107,7 +137,15 @@ export default function ReportsPage() {
                 <span className={cn('text-xs px-2 py-0.5 rounded border', TYPE_BADGE_COLORS[report.report_type] || 'bg-slate-800 text-slate-400 border-slate-700')}>
                   {REPORT_TYPES.find(t => t.id === report.report_type)?.label || report.report_type}
                 </span>
-                <ChevronRight className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={e => { e.stopPropagation(); deleteReport(report.id); }}
+                    className="text-slate-600 hover:text-red-400 transition-colors p-0.5"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                  <ChevronRight className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                </div>
               </div>
               <div className="text-sm font-semibold text-slate-200 mb-1 line-clamp-2">{report.title}</div>
               <div className="text-xs text-slate-500">
@@ -115,7 +153,7 @@ export default function ReportsPage() {
               </div>
             </div>
           ))}
-          {reports.length === 0 && (
+          {!loading && reports.length === 0 && (
             <div className="text-center py-8 text-slate-500 text-sm">No reports yet. Generate your first report.</div>
           )}
         </div>

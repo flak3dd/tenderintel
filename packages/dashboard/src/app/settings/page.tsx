@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
-import { CAPABILITY_PROFILE } from '@/data/mockData';
+import { useState, useEffect } from 'react';
+import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Save, Plus, X, Settings, Bell, CreditCard, User } from 'lucide-react';
+import type { CapabilityProfile } from '@/data/mockData';
+import { Save, Settings, Bell, CreditCard, User } from 'lucide-react';
 
 const UNSPSC_OPTIONS = [
   { code: '43230000', label: 'Software' },
@@ -20,12 +21,32 @@ const UNSPSC_OPTIONS = [
 const GEO_OPTIONS = ['FED', 'ACT', 'NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'NT'];
 const CERT_OPTIONS = ['ISO27001', 'IRAP', 'ASD Essential 8', 'CREST', 'ISO9001', 'CMMI Level 3', 'HL7 FHIR', 'NV1 Cleared Staff'];
 
+const EMPTY_PROFILE: CapabilityProfile = {
+  name: '',
+  unspsc_categories: [],
+  certifications: [],
+  geo_regions: [],
+  min_contract_value: null,
+  max_contract_value: null,
+  description: null,
+};
+
 type Tab = 'profile' | 'notifications' | 'subscription';
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('profile');
-  const [profile, setProfile] = useState({ ...CAPABILITY_PROFILE });
+  const [profile, setProfile] = useState<CapabilityProfile>(EMPTY_PROFILE);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<CapabilityProfile>('/api/profile')
+      .then(data => { setProfile(data); setError(null); })
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
 
   const toggleCategory = (code: string) => {
     setProfile(p => ({
@@ -54,9 +75,22 @@ export default function SettingsPage() {
     }));
   };
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const updated = await apiFetch<CapabilityProfile>('/api/profile', {
+        method: 'PUT',
+        body: JSON.stringify(profile),
+      });
+      setProfile(updated);
+      setSaved(true);
+      setError(null);
+      setTimeout(() => setSaved(false), 2000);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const tabs: { id: Tab; label: string; icon: typeof Settings }[] = [
@@ -89,132 +123,149 @@ export default function SettingsPage() {
         ))}
       </div>
 
+      {error && (
+        <div className="bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-400 max-w-2xl">
+          {error}
+        </div>
+      )}
+
       {/* Profile tab */}
       {activeTab === 'profile' && (
         <div className="space-y-5 max-w-2xl">
-          {/* Profile name & description */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-slate-300">Profile Details</h2>
-            <div>
-              <label className="text-xs text-slate-400 mb-1.5 block">Profile Name</label>
-              <input
-                type="text"
-                value={profile.name}
-                onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-              />
+          {loading ? (
+            <div className="animate-pulse space-y-4">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="bg-slate-900 border border-slate-800 rounded-xl h-32" />
+              ))}
             </div>
-            <div>
-              <label className="text-xs text-slate-400 mb-1.5 block">Description</label>
-              <textarea
-                value={profile.description || ''}
-                onChange={e => setProfile(p => ({ ...p, description: e.target.value }))}
-                rows={3}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 resize-none"
-              />
-            </div>
-          </div>
-
-          {/* Contract Value */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-slate-300">Contract Value Range (AUD)</h2>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs text-slate-400 mb-1.5 block">Minimum</label>
-                <input
-                  type="number"
-                  value={profile.min_contract_value || ''}
-                  onChange={e => setProfile(p => ({ ...p, min_contract_value: Number(e.target.value) }))}
-                  placeholder="e.g. 100000"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-                />
+          ) : (
+            <>
+              {/* Profile name & description */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                <h2 className="text-sm font-semibold text-slate-300">Profile Details</h2>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Profile Name</label>
+                  <input
+                    type="text"
+                    value={profile.name}
+                    onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Description</label>
+                  <textarea
+                    value={profile.description || ''}
+                    onChange={e => setProfile(p => ({ ...p, description: e.target.value }))}
+                    rows={3}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 resize-none"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="text-xs text-slate-400 mb-1.5 block">Maximum</label>
-                <input
-                  type="number"
-                  value={profile.max_contract_value || ''}
-                  onChange={e => setProfile(p => ({ ...p, max_contract_value: Number(e.target.value) }))}
-                  placeholder="e.g. 10000000"
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-                />
+
+              {/* Contract Value */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                <h2 className="text-sm font-semibold text-slate-300">Contract Value Range (AUD)</h2>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1.5 block">Minimum</label>
+                    <input
+                      type="number"
+                      value={profile.min_contract_value || ''}
+                      onChange={e => setProfile(p => ({ ...p, min_contract_value: Number(e.target.value) || null }))}
+                      placeholder="e.g. 100000"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1.5 block">Maximum</label>
+                    <input
+                      type="number"
+                      value={profile.max_contract_value || ''}
+                      onChange={e => setProfile(p => ({ ...p, max_contract_value: Number(e.target.value) || null }))}
+                      placeholder="e.g. 10000000"
+                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
 
-          {/* UNSPSC Categories */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-300">UNSPSC Categories</h2>
-            <div className="flex flex-wrap gap-2">
-              {UNSPSC_OPTIONS.map(opt => (
-                <button
-                  key={opt.code}
-                  onClick={() => toggleCategory(opt.code)}
-                  className={cn(
-                    'text-xs px-3 py-1.5 rounded-lg border transition-all font-mono',
-                    profile.unspsc_categories.includes(opt.code)
-                      ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
-                  )}
-                >
-                  {opt.code} · {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+              {/* UNSPSC Categories */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-300">UNSPSC Categories</h2>
+                <div className="flex flex-wrap gap-2">
+                  {UNSPSC_OPTIONS.map(opt => (
+                    <button
+                      key={opt.code}
+                      onClick={() => toggleCategory(opt.code)}
+                      className={cn(
+                        'text-xs px-3 py-1.5 rounded-lg border transition-all font-mono',
+                        profile.unspsc_categories.includes(opt.code)
+                          ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
+                      )}
+                    >
+                      {opt.code} · {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Certifications */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-300">Certifications & Accreditations</h2>
-            <div className="flex flex-wrap gap-2">
-              {CERT_OPTIONS.map(cert => (
-                <button
-                  key={cert}
-                  onClick={() => toggleCert(cert)}
-                  className={cn(
-                    'text-xs px-3 py-1.5 rounded-lg border transition-all',
-                    profile.certifications.includes(cert)
-                      ? 'bg-green-500/20 text-green-400 border-green-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
-                  )}
-                >
-                  {cert}
-                </button>
-              ))}
-            </div>
-          </div>
+              {/* Certifications */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-300">Certifications & Accreditations</h2>
+                <div className="flex flex-wrap gap-2">
+                  {CERT_OPTIONS.map(cert => (
+                    <button
+                      key={cert}
+                      onClick={() => toggleCert(cert)}
+                      className={cn(
+                        'text-xs px-3 py-1.5 rounded-lg border transition-all',
+                        profile.certifications.includes(cert)
+                          ? 'bg-green-500/20 text-green-400 border-green-500/40'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
+                      )}
+                    >
+                      {cert}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Geographies */}
-          <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-slate-300">Geographic Regions</h2>
-            <div className="flex flex-wrap gap-2">
-              {GEO_OPTIONS.map(region => (
-                <button
-                  key={region}
-                  onClick={() => toggleRegion(region)}
-                  className={cn(
-                    'text-sm px-4 py-2 rounded-lg border transition-all font-medium',
-                    profile.geo_regions.includes(region)
-                      ? 'bg-purple-500/20 text-purple-400 border-purple-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
-                  )}
-                >
-                  {region}
-                </button>
-              ))}
-            </div>
-          </div>
+              {/* Geographies */}
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-300">Geographic Regions</h2>
+                <div className="flex flex-wrap gap-2">
+                  {GEO_OPTIONS.map(region => (
+                    <button
+                      key={region}
+                      onClick={() => toggleRegion(region)}
+                      className={cn(
+                        'text-sm px-4 py-2 rounded-lg border transition-all font-medium',
+                        profile.geo_regions.includes(region)
+                          ? 'bg-purple-500/20 text-purple-400 border-purple-500/40'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:border-slate-600'
+                      )}
+                    >
+                      {region}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          <button
-            onClick={handleSave}
-            className={cn(
-              'flex items-center gap-2 px-6 py-2.5 rounded-lg text-sm font-medium transition-all',
-              saved ? 'bg-green-500 text-white' : 'bg-blue-500 hover:bg-blue-600 text-white'
-            )}
-          >
-            <Save className="w-4 h-4" />
-            {saved ? 'Saved!' : 'Save Changes'}
-          </button>
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className={cn(
+                  'flex items-center gap-2 px-6 py-2.5 rounded-lg text-sm font-medium transition-all disabled:opacity-50',
+                  saved ? 'bg-green-500 text-white' : 'bg-blue-500 hover:bg-blue-600 text-white'
+                )}
+              >
+                <Save className="w-4 h-4" />
+                {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Changes'}
+              </button>
+            </>
+          )}
         </div>
       )}
 
